@@ -27,7 +27,7 @@ const __dirname = dirname(__filename);
 // handleProtocolAck() kann auf einer bereits zerstörten Verbindung laufen.
 process.on("uncaughtException", (err: Error) => {
   if (err.message?.includes("destroyed peer connection") || err.message?.includes("setRemoteDescription")) {
-    console.warn("[WebRTC] Ignoriere bekannten Library-Bug:", err.message);
+    console.warn("[WebRTC] Ignoring known library bug:", err.message);
     return;
   }
   console.error("[Uncaught Exception]", err);
@@ -117,10 +117,10 @@ let tickerEnabled  = false;
 const streamer = new Streamer(new Client());
 
 streamer.client.on("ready", () => {
-  console.log(`[Bot] Eingeloggt als ${streamer.client.user?.tag}`);
-  console.log(`[Bot] Präfix: "${config.prefix}"`);
-  console.log(`[Bot] Akzeptierte IDs: ${config.acceptedAuthors.join(", ")}`);
-  console.log(`[Bot] Bereit! Sende "${config.prefix}help" für alle Befehle.`);
+  console.log(`[Bot] Logged in as ${streamer.client.user?.tag}`);
+  console.log(`[Bot] Prefix: "${config.prefix}"`);
+  console.log(`[Bot] Allowed user IDs: ${config.acceptedAuthors.join(", ")}`);
+  console.log(`[Bot] Ready! Send "${config.prefix}help" to see all commands.`);
 });
 
 // ─── Nachrichten-Handler ──────────────────────────────────────────────────────
@@ -142,18 +142,18 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "join": {
         const channelId = args[0] ?? message.member?.voice?.channelId;
         if (!channelId) {
-          message.reply(`❌ Tritt einem Voice-Kanal bei oder gib eine ID an:\n\`${config.prefix}join <channel_id>\``);
+          message.reply(`❌ Join a voice channel or enter a channel ID.\n\`${config.prefix}join <channel_id>\``);
           return;
         }
         await streamer.joinVoice(message.guildId, channelId);
-        message.reply("✅ Voice-Kanal beigetreten!");
+        message.reply("✅ Joined the voice channel!");
         break;
       }
 
       case "leave": {
         await stopCurrentStream();
         try { streamer.leaveVoice(); } catch (_) {}
-        message.reply("👋 Voice-Kanal verlassen!");
+        message.reply("👋 Left the voice channel!");
         break;
       }
 
@@ -161,18 +161,18 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "joinserver": {
         const inviteInput = args[0];
         if (!inviteInput) {
-          message.reply(`❌ Invite-Link oder Code fehlt!\nBsp: \`${config.prefix}invite https://discord.gg/xxxxx\``);
+          message.reply(`❌ Enter an invite link or code.\nExample: \`${config.prefix}invite https://discord.gg/xxxxx\``);
           return;
         }
         const code = extractInviteCode(inviteInput);
         try {
-          message.reply(`📥 Versuche dem Server beizutreten (Code: \`${code}\`)...`);
+          message.reply(`📥 Joining the server (Code: \`${code}\`)...`);
           const guild = await streamer.client.acceptInvite(code, { bypassOnboarding: false, bypassVerify: false });
-          const name = guild && typeof guild === "object" && 'name' in guild ? (guild as any).name : `Server mit Code ${code}`;
-          message.reply(`✅ Erfolgreich beigetreten: **${name}**`);
+          const name = guild && typeof guild === "object" && 'name' in guild ? (guild as any).name : `Server with invite code ${code}`;
+          message.reply(`✅ Joined **${name}**`);
         } catch (err) {
-          console.error("[Invite Fehler]", err);
-          message.reply(`❌ Fehler beim Beitreten des Servers: ${err instanceof Error ? err.message : String(err)}`);
+          console.error("[Invite Error]", err);
+          message.reply(`❌ Could not join the server: ${err instanceof Error ? err.message : String(err)}`);
         }
         break;
       }
@@ -183,11 +183,11 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "live": {
         const url = args.join(" ");
         if (!url) {
-          message.reply(`❌ URL fehlt!\nBsp: \`${config.prefix}play https://example.com/video.mp4\``);
+          message.reply(`❌ Enter a URL.\nExample: \`${config.prefix}play https://example.com/video.mp4\``);
           return;
         }
         await stopCurrentStream();
-        message.reply(`▶️ Go-Live Stream wird gestartet...${seekInfo()}`);
+        message.reply(`▶️ Starting a Go Live stream...${seekInfo()}`);
         startStream(url, "go-live").catch(err => console.error("[Stream]", err));
         break;
       }
@@ -195,33 +195,33 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "cam": {
         const url = args.join(" ");
         if (!url) {
-          message.reply(`❌ URL fehlt!\nBsp: \`${config.prefix}cam https://example.com/video.mp4\``);
+          message.reply(`❌ Enter a URL.\nExample: \`${config.prefix}cam https://example.com/video.mp4\``);
           return;
         }
         await stopCurrentStream();
-        message.reply(`📹 Kamera-Stream wird gestartet...${seekInfo()}`);
+        message.reply(`📹 Starting a camera stream...${seekInfo()}`);
         startStream(url, "camera").catch(err => console.error("[Stream]", err));
         break;
       }
 
       case "stop": {
         if (!isStreaming) {
-          message.reply("❌ Kein aktiver Stream!");
+          message.reply("❌ No stream is active.");
           return;
         }
         await stopCurrentStream();
-        message.reply("⏹️ Stream gestoppt!");
+        message.reply("⏹️ Stream stopped!");
         break;
       }
 
       case "replay":
       case "r": {
         if (!lastStreamUrl || !lastStreamType) {
-          message.reply("❌ Kein vorheriger Stream vorhanden!");
+          message.reply("❌ No previous stream to replay.");
           return;
         }
         await stopCurrentStream();
-        message.reply(`🔁 Stream wird wiederholt...${seekInfo()}`);
+        message.reply(`🔁 Replaying the stream...${seekInfo()}`);
         startStream(lastStreamUrl, lastStreamType).catch(err => console.error("[Stream]", err));
         break;
       }
@@ -233,16 +233,16 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "v": {
         const val = Number(args[0]);
         if (args.length === 0) {
-          message.reply(`🔊 Lautstärke: **${currentVolume}%**\nÄndern: \`${config.prefix}volume <0-200>\``);
+          message.reply(`🔊 Volume: **${currentVolume}%**\nChange volume: \`${config.prefix}volume <0-200>\``);
           return;
         }
         if (isNaN(val) || val < 0 || val > 200) {
-          message.reply("❌ Lautstärke muss zwischen **0** und **200** liegen!");
+          message.reply("❌ Enter a volume between **0** and **200**.");
           return;
         }
         currentVolume = val;
         const emoji = val === 0 ? "🔇" : val < 50 ? "🔈" : val < 120 ? "🔉" : "🔊";
-        message.reply(`${emoji} Lautstärke auf **${val}%** gesetzt.${activeStreamHint()}`);
+        message.reply(`${emoji} Volume set to **${val}%**.${activeStreamHint()}`);
         break;
       }
 
@@ -252,21 +252,21 @@ streamer.client.on("messageCreate", async (message: any) => {
         const time = args[0];
         if (!time || time === "reset" || time === "0") {
           seekPosition = null;
-          message.reply("⏱️ Seek-Position zurückgesetzt (startet von Anfang).");
+          message.reply("⏱️ Start time reset. Playback will start from the beginning.");
           return;
         }
         if (!/^(\d+:)?(\d{1,2}:)?\d{1,2}(\.\d+)?$/.test(time) && isNaN(Number(time))) {
           message.reply(
-            "❌ Ungültiges Format!\n" +
-            "Bsp: `01:30:00` · `1:30` · `90` (Sekunden)\n" +
+            "❌ Invalid time format.\n" +
+            "Example: `01:30:00` · `1:30` · `90` (seconds)\n" +
             `Reset: \`${config.prefix}seek reset\``
           );
           return;
         }
         seekPosition = isNaN(Number(time)) ? time : String(Number(time));
         message.reply(
-          `⏩ Seek auf **${formatSeek(seekPosition)}** gesetzt.\n` +
-          `Gilt beim nächsten \`${config.prefix}play\` / \`${config.prefix}replay\`.`
+          `⏩ Start time set to **${formatSeek(seekPosition)}**.\n` +
+          `Applies the next time you use \`${config.prefix}play\` / \`${config.prefix}replay\`.`
         );
         break;
       }
@@ -276,8 +276,8 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "loop": {
         loopEnabled = !loopEnabled;
         message.reply(loopEnabled
-          ? "🔂 Loop **aktiviert** — Video wiederholt sich automatisch."
-          : "➡️ Loop **deaktiviert**."
+          ? "🔂 Loop **on**. The video will repeat automatically."
+          : "➡️ Loop **off**."
         );
         break;
       }
@@ -306,7 +306,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           const lines = Object.entries(TICKER_LEAGUES)
             .filter(([k]) => !["bl", "wm2026"].includes(k)) // Duplikate ausblenden
             .map(([k, v]) => `\`${p}ticker ${k}\` — ${v.label}`);
-          message.reply("**⚽ Ticker-Ligen:**\n" + lines.join("\n"));
+          message.reply("**⚽ Available competitions:**\n" + lines.join("\n"));
           break;
         }
 
@@ -315,20 +315,20 @@ streamer.client.on("messageCreate", async (message: any) => {
           const current = await fetchBundesligaTicker();
           message.reply(current
             ? `✅ Ticker **${TICKER_LEAGUES[leagueArg].label}**: ${current}`
-            : `✅ Ticker **${TICKER_LEAGUES[leagueArg].label}** aktiv — gerade keine Livespiele.`
+            : `✅ Ticker **${TICKER_LEAGUES[leagueArg].label}** is on. No matches are live right now.`
           );
           break;
         }
 
         if (tickerEnabled) {
           stopFootballTicker();
-          message.reply("⏹️ Liveticker gestoppt.");
+          message.reply("⏹️ Live score ticker stopped.");
         } else {
           await startFootballTicker();
           const current = await fetchBundesligaTicker();
           message.reply(current
-            ? `✅ Ticker aktiv (${TICKER_LEAGUES[tickerLeague]?.label}): ${current}`
-            : `✅ Ticker aktiv — keine Livespiele gerade (\`${p}ticker list\` für alle Ligen).`
+            ? `✅ Ticker is on (${TICKER_LEAGUES[tickerLeague]?.label}): ${current}`
+            : `✅ Ticker is on. No live matches right now (\`${p}ticker list\` to see all competitions).`
           );
         }
         break;
@@ -345,7 +345,7 @@ streamer.client.on("messageCreate", async (message: any) => {
 
       case "np": {
         if (!lastStreamUrl) {
-          message.reply("⚫ Kein Stream aktiv oder zuletzt gespielt.");
+          message.reply("⚫ No current or previous stream.");
           return;
         }
         const s = currentSettings;
@@ -353,14 +353,14 @@ streamer.client.on("messageCreate", async (message: any) => {
           ? lastStreamUrl.slice(0, 57) + "..."
           : lastStreamUrl;
         message.reply(
-          `**🎬 Jetzt läuft:**\n` +
+          `**🎬 Now playing:**\n` +
           `\`${urlDisplay}\`\n\n` +
-          `Modus: **${lastStreamType === "go-live" ? "Go-Live" : "Kamera"}** · ` +
-          `Status: **${isStreaming ? "🔴 Läuft" : "⚫ Gestoppt"}**\n` +
-          `Qualität: **${s.height}p** · **${s.fps} FPS** · **${s.bitrateVideo} kbps**\n` +
-          `Lautstärke: **${currentVolume}%** · ` +
-          `Loop: **${loopEnabled ? "An" : "Aus"}** · ` +
-          `Queue: **${videoQueue.length}** Video(s)\n` +
+          `Mode: **${lastStreamType === "go-live" ? "Go-Live" : "Camera"}** · ` +
+          `Status: **${isStreaming ? "🔴 Playing" : "⚫ Stopped"}**\n` +
+          `Quality: **${s.height}p** · **${s.fps} FPS** · **${s.bitrateVideo} kbps**\n` +
+          `Volume: **${currentVolume}%** · ` +
+          `Loop: **${loopEnabled ? "On" : "Off"}** · ` +
+          `Queue: **${videoQueue.length}** video(s)\n` +
           (seekPosition ? `Seek: **${formatSeek(seekPosition)}**` : "")
         );
         break;
@@ -369,11 +369,11 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "status": {
         const s = currentSettings;
         message.reply(
-          `📊 **Status:** ${isStreaming ? "🔴 Läuft" : "⚫ Inaktiv"} · ` +
-          `Loop: ${loopEnabled ? "🔂 An" : "Aus"} · ` +
-          `Queue: ${videoQueue.length} Video(s)\n` +
-          `🎨 **Qualität:** ${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps\n` +
-          `🔊 **Lautstärke:** ${currentVolume}%` +
+          `📊 **Status:** ${isStreaming ? "🔴 Playing" : "⚫ Idle"} · ` +
+          `Loop: ${loopEnabled ? "🔂 On" : "Off"} · ` +
+          `Queue: ${videoQueue.length} video(s)\n` +
+          `🎨 **Quality:** ${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps\n` +
+          `🔊 **Volume:** ${currentVolume}%` +
           (seekPosition ? `\n⏩ **Seek:** ${formatSeek(seekPosition)}` : "")
         );
         break;
@@ -382,37 +382,37 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "help": {
         const p = config.prefix;
         message.reply(
-          "**🎬 Stream Bot — Alle Befehle:**\n\n" +
-          "**▶️ Wiedergabe**\n" +
-          `\`${p}play <url>\` · \`${p}cam <url>\` — Go-Live / Kamera streamen\n` +
-          `\`${p}stop\` — Stream stoppen\n` +
-          `\`${p}replay\` (\`${p}r\`) — Letzten Stream wiederholen\n\n` +
-          "**🎛️ Einstellungen**\n" +
-          `\`${p}volume [0-200]\` (\`${p}vol\`) — Lautstärke (100 = normal)\n` +
-          `\`${p}seek <hh:mm:ss>\` — Startposition setzen\n` +
-          `\`${p}loop\` — Loop-Modus umschalten\n` +
-          `\`${p}quality <preset>\` — Qualität (360p/720p/1080p60/…)\n` +
-          `\`${p}quality list\` — Alle Presets anzeigen\n\n` +
+          "**🎬 Stream Bot — All commands:**\n\n" +
+          "**▶️ Playback**\n" +
+          `\`${p}play <url>\` · \`${p}cam <url>\` — Stream a URL via Go Live or camera\n` +
+          `\`${p}stop\` — Stop the stream\n` +
+          `\`${p}replay\` (\`${p}r\`) — Replay the last stream\n\n` +
+          "**🎛️ Settings**\n" +
+          `\`${p}volume [0-200]\` (\`${p}vol\`) — Volume (100 = normal)\n` +
+          `\`${p}seek <hh:mm:ss>\` — Set the start time\n` +
+          `\`${p}loop\` — Toggle looping\n` +
+          `\`${p}quality <preset>\` — Quality (360p/720p/1080p60/…)\n` +
+          `\`${p}quality list\` — List all presets\n\n` +
           "**📋 Queue**\n" +
-          `\`${p}queue add <url> [cam]\` (\`${p}qa\`) — Video zur Queue hinzufügen\n` +
-          `\`${p}queue list\` (\`${p}ql\`) — Queue anzeigen\n` +
-          `\`${p}queue skip\` (\`${p}qs\`) — Nächstes Video abspielen\n` +
-          `\`${p}queue remove <nr>\` — Video aus Queue entfernen\n` +
-          `\`${p}queue clear\` (\`${p}qc\`) — Queue leeren\n\n` +
-          "**⚽ Liveticker**\n" +
-          `\`${p}ticker\` — Liveticker an/aus · \`${p}ticker wm\` — WM 2026 · \`${p}ticker list\` — alle Ligen\n\n` +
+          `\`${p}queue add <url> [cam]\` (\`${p}qa\`) — Add a video to the queue\n` +
+          `\`${p}queue list\` (\`${p}ql\`) — Show the queue\n` +
+          `\`${p}queue skip\` (\`${p}qs\`) — Play the next video\n` +
+          `\`${p}queue remove <number>\` — Remove a video from the queue\n` +
+          `\`${p}queue clear\` (\`${p}qc\`) — Clear the queue\n\n` +
+          "**⚽ Live scores**\n" +
+          `\`${p}ticker\` — Toggle live scores · \`${p}ticker wm\` — 2026 World Cup · \`${p}ticker list\` — List all competitions\n\n` +
           "**ℹ️ Info**\n" +
-          `\`${p}np\` — Jetzt läuft (Details)\n` +
-          `\`${p}status\` — Kurzübersicht\n` +
-          `\`${p}join [id]\` · \`${p}leave\` — Voice-Kanal\n` +
-          `\`${p}invite <link>\` — Server über Invite-Link beitreten`
+          `\`${p}np\` — Show stream details\n` +
+          `\`${p}status\` — Show a quick summary\n` +
+          `\`${p}join [id]\` · \`${p}leave\` — Join or leave a voice channel\n` +
+          `\`${p}invite <link>\` — Join a server using an invite link`
         );
         break;
       }
     }
   } catch (err) {
-    console.error("[Fehler]", err);
-    message.reply(`❌ Fehler: ${String(err)}`).catch(() => {});
+    console.error("[Error]", err);
+    message.reply(`❌ Error: ${String(err)}`).catch(() => {});
   }
 });
 
@@ -428,43 +428,43 @@ async function handleQueueCommand(args: string[], message: any): Promise<void> {
       const urlParts = isCam ? args.slice(1, -1) : args.slice(1);
       const url = urlParts.join(" ");
       if (!url) {
-        message.reply(`❌ URL fehlt!\nBsp: \`${p}queue add https://...\` oder \`${p}queue add https://... cam\``);
+        message.reply(`❌ Enter a URL.\nExample: \`${p}queue add https://...\` or \`${p}queue add https://... cam\``);
         return;
       }
       const type: "go-live" | "camera" = isCam ? "camera" : "go-live";
       videoQueue.push({ url, type });
       message.reply(
-        `✅ Zur Queue hinzugefügt (#${videoQueue.length}): \`${truncate(url, 60)}\`\n` +
-        `Modus: **${isCam ? "Kamera" : "Go-Live"}** · Queue: **${videoQueue.length}** Video(s)`
+        `✅ Added to the queue (#${videoQueue.length}): \`${truncate(url, 60)}\`\n` +
+        `Mode: **${isCam ? "Camera" : "Go-Live"}** · Queue: **${videoQueue.length}** video(s)`
       );
       break;
     }
 
     case "list": {
       if (videoQueue.length === 0) {
-        message.reply(`📋 Queue ist leer.\nHinzufügen: \`${p}queue add <url>\``);
+        message.reply(`📋 The queue is empty.\nAdd a video: \`${p}queue add <url>\``);
         return;
       }
       const lines = videoQueue.map((item, i) =>
         `**${i + 1}.** [${item.type === "go-live" ? "Live" : "Cam"}] \`${truncate(item.url, 55)}\``
       );
-      message.reply(`**📋 Queue (${videoQueue.length} Video(s)):**\n${lines.join("\n")}`);
+      message.reply(`**📋 Queue (${videoQueue.length} video(s)):**\n${lines.join("\n")}`);
       break;
     }
 
     case "skip": {
       if (!isStreaming && videoQueue.length === 0) {
-        message.reply("❌ Queue ist leer und kein Stream aktiv!");
+        message.reply("❌ The queue is empty and no stream is active.");
         return;
       }
       if (videoQueue.length === 0) {
         await stopCurrentStream();
-        message.reply("⏭️ Stream gestoppt (Queue leer).");
+        message.reply("⏭️ Stream stopped (queue empty).");
         return;
       }
       const next = videoQueue.shift()!;
       await stopCurrentStream();
-      message.reply(`⏭️ Nächstes Video: \`${truncate(next.url, 60)}\``);
+      message.reply(`⏭️ Next video: \`${truncate(next.url, 60)}\``);
       startStream(next.url, next.type).catch(err => console.error("[Stream]", err));
       break;
     }
@@ -472,29 +472,29 @@ async function handleQueueCommand(args: string[], message: any): Promise<void> {
     case "remove": {
       const index = Number(args[1]) - 1;
       if (isNaN(index) || index < 0 || index >= videoQueue.length) {
-        message.reply(`❌ Ungültige Nummer! Queue hat **${videoQueue.length}** Video(s).\nBsp: \`${p}queue remove 2\``);
+        message.reply(`❌ Invalid position. The queue contains **${videoQueue.length}** video(s).\nExample: \`${p}queue remove 2\``);
         return;
       }
       const [removed] = videoQueue.splice(index, 1);
-      message.reply(`🗑️ Entfernt (#${index + 1}): \`${truncate(removed.url, 60)}\``);
+      message.reply(`🗑️ Removed (#${index + 1}): \`${truncate(removed.url, 60)}\``);
       break;
     }
 
     case "clear": {
       const count = videoQueue.length;
       videoQueue.length = 0;
-      message.reply(count > 0 ? `🗑️ Queue geleert (${count} Video(s) entfernt).` : "📋 Queue war bereits leer.");
+      message.reply(count > 0 ? `🗑️ Queue cleared (${count} video(s) removed).` : "📋 The queue was already empty.");
       break;
     }
 
     default: {
       message.reply(
-        `**📋 Queue-Befehle:**\n` +
-        `\`${p}queue add <url> [cam]\` — Hinzufügen\n` +
-        `\`${p}queue list\` — Anzeigen\n` +
-        `\`${p}queue skip\` — Nächstes Video\n` +
-        `\`${p}queue remove <nr>\` — Entfernen\n` +
-        `\`${p}queue clear\` — Leeren`
+        `**📋 Queue commands:**\n` +
+        `\`${p}queue add <url> [cam]\` — Add a video\n` +
+        `\`${p}queue list\` — Show the queue\n` +
+        `\`${p}queue skip\` — Next video\n` +
+        `\`${p}queue remove <number>\` — Remove a video\n` +
+        `\`${p}queue clear\` — Clear the queue`
       );
     }
   }
@@ -511,8 +511,8 @@ async function handleQualityCommand(args: string[], message: any): Promise<void>
       `\`${name.padEnd(7)}\` — ${String(s.height).padStart(4)}p · ${String(s.fps).padStart(2)} FPS · ${s.bitrateVideo} kbps`
     );
     message.reply(
-      "**📋 Qualitäts-Presets:**\n" + lines.join("\n") +
-      `\n\n\`${p}quality <preset>\` — setzen · \`${p}quality <preset> restart\` — sofort neu starten`
+      "**📋 Quality presets:**\n" + lines.join("\n") +
+      `\n\n\`${p}quality <preset>\` — Set quality · \`${p}quality <preset> restart\` — Restart now`
     );
     return;
   }
@@ -520,8 +520,8 @@ async function handleQualityCommand(args: string[], message: any): Promise<void>
   if (sub === "info") {
     const s = currentSettings;
     message.reply(
-      `**⚙️ Aktuelle Qualität:**\n` +
-      `Auflösung: **${s.height}p** · FPS: **${s.fps}** · Bitrate: **${s.bitrateVideo} kbps** (max ${s.bitrateVideoMax}) · Codec: **${config.videoCodec}**`
+      `**⚙️ Current quality:**\n` +
+      `Resolution: **${s.height}p** · FPS: **${s.fps}** · Bitrate: **${s.bitrateVideo} kbps** (max ${s.bitrateVideoMax}) · Codec: **${config.videoCodec}**`
     );
     return;
   }
@@ -531,7 +531,7 @@ async function handleQualityCommand(args: string[], message: any): Promise<void>
     const value = Number(args[2]);
     if (!param || isNaN(value) || value <= 0) {
       message.reply(
-        `❌ Bsp: \`${p}quality set fps 60\` · \`${p}quality set res 1440\` · \`${p}quality set bitrate 6000\``
+        `❌ Example: \`${p}quality set fps 60\` · \`${p}quality set res 1440\` · \`${p}quality set bitrate 6000\``
       );
       return;
     }
@@ -542,9 +542,9 @@ async function handleQualityCommand(args: string[], message: any): Promise<void>
         message.reply(`✅ FPS → **${value}**${activeStreamHint()}`);
         break;
       case "res": case "height":
-        if (value < 144 || value > 4320) { message.reply("❌ Auflösung: 144–4320"); return; }
+        if (value < 144 || value > 4320) { message.reply("❌ Resolution: 144–4320"); return; }
         currentSettings.height = value;
-        message.reply(`✅ Auflösung → **${value}p**${activeStreamHint()}`);
+        message.reply(`✅ Resolution → **${value}p**${activeStreamHint()}`);
         break;
       case "bitrate":
         currentSettings.bitrateVideo = value;
@@ -553,17 +553,17 @@ async function handleQualityCommand(args: string[], message: any): Promise<void>
         break;
       case "maxbitrate":
         currentSettings.bitrateVideoMax = value;
-        message.reply(`✅ Max-Bitrate → **${value} kbps**${activeStreamHint()}`);
+        message.reply(`✅ Maximum bitrate → **${value} kbps**${activeStreamHint()}`);
         break;
       default:
-        message.reply(`❌ Unbekannt: \`${param}\` · Verfügbar: fps, res, bitrate, maxbitrate`);
+        message.reply(`❌ Unknown setting: \`${param}\` · Available settings: fps, res, bitrate, maxbitrate`);
     }
     return;
   }
 
   const preset = QUALITY_PRESETS[sub];
   if (!preset) {
-    message.reply(`❌ Unbekanntes Preset: \`${sub}\`\n\`${p}quality list\` für alle Presets.`);
+    message.reply(`❌ Unknown preset: \`${sub}\`\n\`${p}quality list\` to see all presets.`);
     return;
   }
 
@@ -573,12 +573,12 @@ async function handleQualityCommand(args: string[], message: any): Promise<void>
 
   if (shouldRestart && lastStreamUrl && lastStreamType) {
     await stopCurrentStream();
-    message.reply(`✅ Qualität → **${sub}** (${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps)\n🔄 Neustart...`);
+    message.reply(`✅ Quality → **${sub}** (${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps)\n🔄 Restarting...`);
     startStream(lastStreamUrl, lastStreamType).catch(err => console.error("[Stream]", err));
   } else {
     message.reply(
-      `✅ Qualität → **${sub}** (${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps)\n` +
-      (isStreaming ? `💡 \`${p}quality ${sub} restart\` für sofortigen Neustart.` : `💡 Gilt ab dem nächsten Stream.`)
+      `✅ Quality → **${sub}** (${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps)\n` +
+      (isStreaming ? `💡 Use \`${p}quality ${sub} restart\` to restart now.` : `💡 Applies to the next stream.`)
     );
   }
 }
@@ -646,10 +646,10 @@ async function fetchOpenLigaScores(leagues: string[]): Promise<string | null> {
 // Bekannte Ligen
 TICKER_LEAGUES["bundesliga"] = { label: "Bundesliga 1+2",        fetch: () => fetchOpenLigaScores(["bl1", "bl2"]) };
 TICKER_LEAGUES["bl"]         = TICKER_LEAGUES["bundesliga"];
-TICKER_LEAGUES["wm"]         = { label: "WM 2026",               fetch: () => fetchEspnScores("fifa.world") };
+TICKER_LEAGUES["wm"]         = { label: "2026 World Cup",               fetch: () => fetchEspnScores("fifa.world") };
 TICKER_LEAGUES["wm2026"]     = TICKER_LEAGUES["wm"];
 TICKER_LEAGUES["cl"]         = { label: "Champions League",      fetch: () => fetchEspnScores("uefa.champions") };
-TICKER_LEAGUES["em"]         = { label: "EM / Euro",             fetch: () => fetchEspnScores("uefa.euro") };
+TICKER_LEAGUES["em"]         = { label: "UEFA Euro",             fetch: () => fetchEspnScores("uefa.euro") };
 TICKER_LEAGUES["dfb"]        = { label: "DFB-Pokal",             fetch: () => fetchOpenLigaScores(["dfb-pokal"]) };
 
 let tickerLeague = "bundesliga";
@@ -669,7 +669,7 @@ async function startFootballTicker(league?: string): Promise<void> {
   };
   await update();
   tickerInterval = setInterval(update, 60_000);
-  console.log(`[Ticker] Liveticker gestartet — ${TICKER_LEAGUES[tickerLeague]?.label ?? tickerLeague}`);
+  console.log(`[Ticker] Live score ticker started — ${TICKER_LEAGUES[tickerLeague]?.label ?? tickerLeague}`);
 }
 
 function stopFootballTicker(): void {
@@ -756,13 +756,13 @@ async function extractStreamUrl(url: string): Promise<string> {
   if (isPlainM3u && (url.startsWith("http://") || url.startsWith("https://"))) {
     const extracted = await parseM3uStreamUrl(url);
     if (extracted) {
-      console.log(`[M3U] Stream-URL: ${extracted.slice(0, 100)}`);
+      console.log(`[M3U] Stream URL: ${extracted.slice(0, 100)}`);
       return extracted;
     }
   }
 
   return new Promise((resolve, reject) => {
-    console.log(`[yt-dlp] Extrahiere Stream-URL für: ${url}...`);
+    console.log(`[yt-dlp] Extracting stream URL for ${url}...`);
     const args = [
       "--js-runtimes", "node",
       "-f", "bv[height<=1080][fps<=30][vcodec^=avc1]+ba/b[height<=1080][fps<=30]",
@@ -788,10 +788,10 @@ async function extractStreamUrl(url: string): Promise<string> {
         if (resolvedUrl) {
           resolve(resolvedUrl);
         } else {
-          reject(new Error("Keine URL von yt-dlp zurückgegeben"));
+          reject(new Error("yt-dlp returned no URL"));
         }
       } else {
-        reject(new Error(`yt-dlp beendet mit Code ${code}: ${stderr.trim()}`));
+        reject(new Error(`yt-dlp exited with code ${code}: ${stderr.trim()}`));
       }
     });
 
@@ -813,7 +813,7 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
   try {
     resolvedUrl = await extractStreamUrl(url);
   } catch (e) {
-    console.warn(`[yt-dlp] Extraktion fehlgeschlagen, verwende Original-URL:`, e instanceof Error ? e.message : e);
+    console.warn(`[yt-dlp] Extraction failed. Using the original URL:`, e instanceof Error ? e.message : e);
   }
 
   // Fußball-Ticker: Auto-Start wenn URL einem konfigurierten Kanal entspricht
@@ -890,7 +890,7 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
 
   } else if (isHls) {
     const audioUrl = await fetchHlsAudioUrl(resolvedUrl);
-    console.log(`[HLS] Audio-Rendition: ${audioUrl ?? "nicht gefunden, fallback"}`);
+    console.log(`[HLS] Audio rendition: ${audioUrl ?? "not found, using fallback"}`);
 
     if (audioUrl) {
       const httpOpts = [
@@ -909,13 +909,13 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
       currentPreMux = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "inherit"] });
       currentPreMux.on("exit", (code, signal) => {
         if (signal !== "SIGINT" && signal !== "SIGTERM" && code !== 0 && code !== null) {
-          console.warn(`[PreMux] FFmpeg beendet: code=${code} signal=${signal}`);
+          console.warn(`[PreMux] FFmpeg exited: code=${code} signal=${signal}`);
         }
       });
       if (currentPreMux.stdout) {
         streamInput = currentPreMux.stdout;
       } else {
-        console.warn("[HLS] Konnte stdout von PreMux nicht abgreifen, verwende Fallback-URL");
+        console.warn("[HLS] Could not read PreMux stdout. Using the fallback URL");
         streamInput = resolvedUrl;
       }
     } else {
@@ -973,11 +973,11 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
   console.log(`[Stream] Start — ${logLabel}`);
 
   playStream(output, streamer, { type })
-    .then(() => console.log(`[Stream] Beendet — ${logLabel}`))
+    .then(() => console.log(`[Stream] Ended — ${logLabel}`))
     .catch((err: Error) => {
       const msg = err?.message ?? "";
       if (!msg.includes("ffmpeg was killed") && !msg.includes("SIGINT") && !msg.includes("SIGKILL")) {
-        console.error("[Stream Fehler]", msg);
+        console.error("[Stream Error]", msg);
       }
     })
     .finally(() => {
@@ -995,10 +995,10 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
 function playNextOrLoop(): void {
   if (videoQueue.length > 0) {
     const next = videoQueue.shift()!;
-    console.log(`[Queue] Spiele nächstes: ${truncate(next.url, 80)}`);
+    console.log(`[Queue] Playing next: ${truncate(next.url, 80)}`);
     startStream(next.url, next.type).catch(err => console.error("[Stream]", err));
   } else if (loopEnabled && lastStreamUrl && lastStreamType) {
-    console.log(`[Loop] Wiederhole: ${truncate(lastStreamUrl, 80)}`);
+    console.log(`[Loop] Repeating: ${truncate(lastStreamUrl, 80)}`);
     startStream(lastStreamUrl, lastStreamType).catch(err => console.error("[Stream]", err));
   }
 }
@@ -1022,12 +1022,12 @@ async function stopCurrentStream(): Promise<void> {
 
 function activeStreamHint(): string {
   return isStreaming
-    ? `\n💡 \`${config.prefix}replay\` für Neustart mit neuen Einstellungen.`
+    ? `\n💡 Use \`${config.prefix}replay\` to restart with the new settings.`
     : "";
 }
 
 function seekInfo(): string {
-  return seekPosition ? ` (ab ${formatSeek(seekPosition)})` : "";
+  return seekPosition ? ` (starting at ${formatSeek(seekPosition)})` : "";
 }
 
 function formatSeek(pos: string): string {

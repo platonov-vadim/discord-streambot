@@ -1,141 +1,144 @@
 # 🎬 Discord Video Stream Selfbot
 
-A powerful Discord selfbot for streaming videos (local files, Twitch streams, YouTube videos/live streams, HLS playlists, ZDF/ARD streams, etc.) directly into voice channels as a Go-Live screen share or a camera feed.
-
-This project is built on top of the [discord-video-stream](https://github.com/Discord-RE/Discord-video-stream) package, is fully compatible with both **Windows** and **Linux**, and utilizes a cross-platform stream piping architecture alongside automated URL extraction via `yt-dlp`.
+Stream a video into a Discord voice channel as a Go Live screen share or camera feed. Control playback from a server text channel.
 
 > [!WARNING]
-> Using selfbots (automating user accounts instead of using official bot accounts) is a violation of Discord's Terms of Service. This can lead to a permanent ban of your Discord account. Use this project at your own risk!
+> Discord prohibits automating user accounts. Running a selfbot can result in a permanent account ban. Keep your user token private and never commit a populated `config.json`.
 
----
+## Features
 
-## ✨ Features
+- Stream local MP4 and MKV files, direct URLs, HLS playlists, and sources supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp), including YouTube and Twitch.
+- Combine separate video and audio tracks with FFmpeg when the source provides them separately.
+- Pause and resume playback on Linux, choose a start time, queue videos, or loop playback.
+- Set the output resolution, frame rate, bitrate, and volume.
+- Show live football scores in the account’s Discord activity.
 
-- **📺 Rich Media Sources**: Stream YouTube videos/live streams, Twitch streams, HLS playlists (`.m3u8`), public media streams, local MP4/MKV files, and direct stream URLs.
-- **📹 Two Streaming Modes**: Stream as a **Go-Live screen share** or a **Camera feed**.
-- **📋 Queue System**: Add multiple streams to a playback queue with auto-play, skip, listing, and clearing capabilities.
-- **⏱️ Seek Function**: Start playing videos from a specific time (e.g., `01:30:00` or in seconds).
-- **🔂 Loop Mode**: Loop the currently playing stream automatically.
-- **🔊 Real-time Volume**: Adjust the playback volume on the fly (from 0% to 200%).
-- **🎨 Custom Quality Presets**: Choose quality levels from 360p up to 4K at 60 FPS, or configure custom resolutions, frame rates, and bitrates.
-- **🔗 Guild Invite joining**: Join servers directly via chat commands (fully patched against onboarding and captcha-related crashes).
+## Setup
 
----
+1. Install Node.js 20 or later, [FFmpeg](https://ffmpeg.org/download.html), and [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation). Make sure FFmpeg is on your `PATH`. The bot looks for `yt-dlp` or `yt-dlp.exe` in the project root before checking `PATH`.
 
-## 🛠️ Prerequisites
+   On Ubuntu or Debian, you can install the media tools with the following command.
 
-1. **Node.js**: Version 20 or higher (v26+ recommended).
-2. **[FFmpeg](https://ffmpeg.org/)**: Must be installed on your system and added to your environment's `PATH`.
-   - *Windows*: Download FFmpeg from the [official download page](https://ffmpeg.org/download.html) and add it to your system variables.
-   - *Linux*: Run `sudo apt install ffmpeg`.
-3. **[yt-dlp](https://github.com/yt-dlp/yt-dlp)**: Used to extract stream links from Twitch/YouTube.
-   - *Windows*: Pre-bundled as `yt-dlp.exe` in the root folder.
-   - *Linux*: The bot automatically looks for a global installation. Install it via your package manager: `sudo apt install yt-dlp` (or pip/wget).
+   ```bash
+   sudo apt install ffmpeg yt-dlp
+   ```
 
----
+2. Install the project dependencies from the repository root.
 
-## 🚀 Installation & Getting Started
-
-1. Install Node.js dependencies in the project directory:
    ```bash
    npm install
    ```
 
-2. Configure the bot inside `config.json` (see configuration below).
+3. Create `config.json` in the project root. Replace the placeholders and list only trusted users in `acceptedAuthors`. These users can ask the bot to open files and URLs accessible from the host.
 
-3. Start the bot:
-   - **Development Mode** (with automatic restart on code changes):
-     ```bash
-     npm run dev
-     ```
-   - **Production Mode**:
-     ```bash
-     npm run build
-     npm start
-     ```
+   ```json
+   {
+     "token": "YOUR_DISCORD_USER_TOKEN",
+     "prefix": "$",
+     "acceptedAuthors": ["YOUR_DISCORD_USER_ID"],
+     "height": 1080,
+     "fps": 30,
+     "bitrateVideo": 5000,
+     "bitrateVideoMax": 7500,
+     "videoCodec": "H264",
+     "includeAudio": true
+   }
+   ```
 
----
+4. Build and start the bot.
 
-## ⚙️ Configuration (`config.json`)
+   ```bash
+   npm run build
+   npm start
+   ```
 
-Create or edit `config.json` in the root directory:
+   For development, run `npm run dev` to restart automatically when the code changes.
 
-```json
-{
-  "token": "YOUR_DISCORD_USER_TOKEN",
-  "prefix": "$",
-  "acceptedAuthors": ["YOUR_DISCORD_USER_ID"],
-  "height": 1080,
-  "fps": 30,
-  "bitrateVideo": 5000,
-  "bitrateVideoMax": 7500,
-  "videoCodec": "H264",
-  "includeAudio": true
-}
-```
+## Try pause and resume
 
----
+Join a voice channel, then send each command separately in a server text channel. Replace the sample path with a video on the bot’s host. Wait for playback to start before sending `$pause`.
 
-## 🕹️ Commands
-
-The default prefix is `$`. Only user IDs specified in `acceptedAuthors` can execute commands.
-
-### ▶️ Playback & Voice
-| Command | Description | Example |
-| :--- | :--- | :--- |
-| `$join [channel_id]` | Joins your current voice channel or the voice channel of the specified ID. | `$join 123456789` |
-| `$leave` | Leaves the voice channel and stops any active streams. | `$leave` |
-| `$play <url>` | Streams the link/media as a Go-Live screen share. | `$play https://youtu.be/dQw4w9WgXcQ` |
-| `$cam <url>` | Streams the link/media as a webcam feed. | `$cam https://twitch.tv/honeypuu` |
-| `$stop` | Stops the current stream (but stays in the voice channel). | `$stop` |
-| `$replay` / `$r` | Restarts the last played stream (useful after modifying settings). | `$r` |
-
-### 🎛️ Settings
-| Command | Description | Example |
-| :--- | :--- | :--- |
-| `$volume [0-200]` | Displays current volume or changes it (100 = default). | `$vol 80` |
-| `$seek <time>` | Sets the start offset for the next stream (format `hh:mm:ss`, `mm:ss`, or seconds). Reset using `reset`. | `$seek 01:30:00` |
-| `$loop` | Toggles loop mode for the current stream. | `$loop` |
-| `$quality <preset>` | Sets the resolution preset for the next stream (e.g. `720p`, `1080p60`, `4k`). | `$quality 1080p60` |
-| `$quality list` | Lists all available quality presets. | `$quality list` |
-| `$quality set <param> <val>` | Modifies individual options (`fps`, `res`, `bitrate`, `maxbitrate`). | `$quality set fps 60` |
-
-### 📋 Queue
-| Command | Description | Example |
-| :--- | :--- | :--- |
-| `$queue add <url> [cam]` | Adds a video/stream to the queue (append `cam` at the end to play in webcam mode). | `$qa https://... cam` |
-| `$queue list` / `$ql` | Displays all videos in the queue. | `$ql` |
-| `$queue skip` / `$qs` | Skips the current video and plays the next item in the queue. | `$qs` |
-| `$queue remove <nr>` | Removes the item at the specified position from the queue. | `$queue remove 2` |
-| `$queue clear` / `$qc` | Clears all items from the queue. | `$qc` |
-
-### ℹ️ Info & Server Management
-| Command | Description | Example |
-| :--- | :--- | :--- |
-| `$np` | Displays detailed info about the currently playing stream. | `$np` |
-| `$status` | Displays a brief bot status overview. | `$status` |
-| `$invite <link>` | Joins a server using an invite link or code (manual join on Discord client is recommended). | `$invite https://discord.gg/invitecode` |
-| `$help` | Displays this help overview. | `$help` |
-
----
-
-## ❓ Troubleshooting
-
-### 1. `CAPTCHA_SOLVER_NOT_IMPLEMENTED` on `$invite`
-When a selfbot joins a guild via the API, Discord often requests a CAPTCHA (especially on cloud hosting IPs).
-- **Solution**: Since your selfbot shares your actual personal Discord account, **simply click and join the invite link manually in your official Discord app** once. The bot will automatically be present on the server and ready to stream.
-
-### 2. Linux Execute Permissions for `yt-dlp`
-If the bot fails to run `yt-dlp` on Linux:
-- **Solution**: The bot automatically attempts to run `chmod +x` on the local `yt-dlp` binary. If it fails, install `yt-dlp` globally via your package manager: `sudo apt install yt-dlp`.
-
-### 3. WebRTC warnings in console
 ```text
-[WebRTC] Ignoriere bekannten Library-Bug: destroyed peer connection
+$join
+$play /srv/videos/example.mp4
+$pause
+$status
+$resume
+$stop
 ```
-This is a harmless, known bug in the Voice Connection handler when a stream starts or stops. The bot catches these warnings automatically and they do not affect operation.
 
----
+While paused, `$status` and `$np` show **⏸️ Paused**. Use `$resume` to continue from the paused position or `$replay` to start the video again. You can also stop, skip, leave, or start another video without resuming first.
 
-## 📜 Credits
-This project utilizes the [discord-video-stream](https://github.com/Discord-RE/Discord-video-stream) package for all WebRTC video and audio encoding/packetizing logic.
+**Platform support.** Pause and resume use the Unix signals `SIGSTOP` and `SIGCONT` to suspend and resume FFmpeg, including the process that combines separate audio and video tracks. These commands work on Linux and are unavailable on native Windows. Other playback commands remain available on Windows.
+
+**Live streams and long pauses.** Buffered media may play briefly after you pause. A remote source can time out, and live streams may jump ahead when resumed. If playback stalls, try `$replay`. For a seekable video, send `$seek 01:30` before `$replay` to restart at 1 minute 30 seconds.
+
+## Command reference
+
+The default prefix is `$`. Only users listed in `acceptedAuthors` can issue commands. The bot ignores direct messages. Angle brackets mark required arguments and square brackets mark optional ones.
+
+### Playback and voice
+
+| Command | Action |
+| --- | --- |
+| `$join [channel_id]` | Join your voice channel or the channel with the specified ID. |
+| `$play <url>` or `$live <url>` | Share a URL or local video path via Go Live. |
+| `$cam <url>` | Stream the video as a camera feed. |
+| `$pause` | Pause video and audio while staying in the voice channel. |
+| `$resume` | Continue a paused stream. |
+| `$stop` | End playback and stay in the voice channel. |
+| `$replay` or `$r` | Restart the last stream in its original mode. |
+| `$leave` | Stop playback and disconnect from voice. |
+
+### Settings
+
+Volume and quality changes apply when a stream starts. To apply them to the current video, restart it with `$replay`. Resuming a paused video keeps its existing encoding settings.
+
+| Command | Action |
+| --- | --- |
+| `$volume [0-200]`, `$vol`, `$v` | Show the volume or set a percentage. The default is 100. |
+| `$seek <time>` | Set a one-time start position for the next stream. Use `01:30:00`, `1:30`, or seconds. |
+| `$seek reset` | Clear the pending start position. |
+| `$loop` | Toggle automatic replay. Queued videos play first. |
+| `$quality list` | List output presets and bitrates. |
+| `$quality info` | Show the selected output settings and codec. |
+| `$quality <preset> [restart]` | Select a preset. For example, `$quality 720p restart` restarts the last stream immediately. |
+| `$quality set <param> <value>` | Set `fps` (1–120), `res` or `height` (144–4320 pixels), `bitrate`, or `maxbitrate` (kbps). |
+
+Available presets are `360p`, `480p`, `720p`, `720p50`, `720p60`, `1080p`, `1080p50`, `1080p60`, and `4k`. The 4K preset uses 30 FPS. The current yt-dlp selector requests up to 1080p at 30 FPS. Higher output settings cannot restore detail or frames missing from the source.
+
+### Queue
+
+| Command | Action |
+| --- | --- |
+| `$queue add <url> [cam]` or `$qa` | Append a video. Include `cam` for camera mode. |
+| `$queue list` or `$ql` | Show the numbered queue. |
+| `$queue skip` or `$qs` | Play the next item or stop if the queue is empty. |
+| `$queue remove <number>` | Remove an item by its position, starting at 1. |
+| `$queue clear` or `$qc` | Remove all waiting items. |
+
+Use `$q` as a shortcut for `$queue`. Adding a video to an idle queue does not start playback. Send `$qs` to play the first item.
+
+### Status and server commands
+
+| Command | Action |
+| --- | --- |
+| `$status` | Show playback state, loop mode, queue length, and selected settings. |
+| `$np` | Show the current or most recent source, mode, playback state, and settings. |
+| `$help` | Show the in-chat command summary. |
+| `$invite <link>` or `$joinserver <link>` | Join a server with an invite link or code. |
+| `$ticker` | Toggle live football scores in the account’s activity. |
+| `$ticker list` | List available competitions. |
+| `$ticker <league>` | Start a ticker for a competition, such as `$ticker cl` for the Champions League. |
+
+## Troubleshooting
+
+- **The bot ignores commands.** Check the prefix, confirm your user ID is in `acceptedAuthors`, and send the command in a server channel.
+- **Pause reports no active stream.** Wait for playback to start. URL extraction may still be running.
+- **YouTube playback fails.** Check the console for yt-dlp errors and update the executable the bot uses. On Linux, check that a local copy is executable with `ls -l ./yt-dlp`. If needed, run `chmod +x ./yt-dlp`.
+- **An invite returns `CAPTCHA_SOLVER_NOT_IMPLEMENTED`.** Open the invite in the official Discord client and join manually.
+- **The console logs `[WebRTC] Ignoring known library bug: destroyed peer connection`.** This can happen when stopping or replacing a stream. If the next stream plays normally, no action is needed.
+
+## Credits
+
+The bot uses [discord-video-stream](https://github.com/Discord-RE/Discord-video-stream) for Discord streaming, [FFmpeg](https://ffmpeg.org/) for media processing, and [yt-dlp](https://github.com/yt-dlp/yt-dlp) for URL extraction.

@@ -100,7 +100,8 @@ let currentSettings: StreamSettings = {
 let currentCommand: any       = null;
 let currentPreMux: ChildProcess | null = null;
 let isStreaming                = false;
-let stopRequested          = false;
+let isPaused = false;
+let streamGeneration = 0;
 let lastStreamUrl: string | null          = null;
 let lastStreamType: "go-live" | "camera" | null = null;
 let currentVolume          = 100;
@@ -201,6 +202,32 @@ streamer.client.on("messageCreate", async (message: any) => {
         await stopCurrentStream();
         message.reply(`📹 Starting a camera stream...${seekInfo()}`);
         startStream(url, "camera").catch(err => console.error("[Stream]", err));
+        break;
+      }
+
+      case "pause":
+      case "resume": {
+        if (!isStreaming || !currentCommand) {
+          message.reply("❌ No active stream.");
+          return;
+        }
+        if (process.platform === "win32") {
+          message.reply("❌ Pause and resume require a Unix-like host such as Linux.");
+          return;
+        }
+        const pause = cmd === "pause";
+        if (pause === isPaused) {
+          message.reply(pause ? "⏸️ Already paused." : "▶️ Already playing.");
+          return;
+        }
+        try {
+          setPlaybackPaused(pause);
+        } catch (error) {
+          console.error("[Playback]", error);
+          message.reply("❌ Could not " + cmd + " playback. Try again or restart the stream.");
+          return;
+        }
+        message.reply(pause ? "⏸️ Stream paused." : "▶️ Stream resumed.");
         break;
       }
 
@@ -356,7 +383,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           `**🎬 Now playing:**\n` +
           `\`${urlDisplay}\`\n\n` +
           `Mode: **${lastStreamType === "go-live" ? "Go-Live" : "Camera"}** · ` +
-          `Status: **${isStreaming ? "🔴 Playing" : "⚫ Stopped"}**\n` +
+          `Status: **${isPaused ? "⏸️ Paused" : isStreaming ? "🔴 Playing" : "⚫ Stopped"}**\n` +
           `Quality: **${s.height}p** · **${s.fps} FPS** · **${s.bitrateVideo} kbps**\n` +
           `Volume: **${currentVolume}%** · ` +
           `Loop: **${loopEnabled ? "On" : "Off"}** · ` +
@@ -369,7 +396,7 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "status": {
         const s = currentSettings;
         message.reply(
-          `📊 **Status:** ${isStreaming ? "🔴 Playing" : "⚫ Idle"} · ` +
+          `📊 **Status:** ${isPaused ? "⏸️ Paused" : isStreaming ? "🔴 Playing" : "⚫ Idle"} · ` +
           `Loop: ${loopEnabled ? "🔂 On" : "Off"} · ` +
           `Queue: ${videoQueue.length} video(s)\n` +
           `🎨 **Quality:** ${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps\n` +
@@ -385,6 +412,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           "**🎬 Stream Bot — All commands:**\n\n" +
           "**▶️ Playback**\n" +
           `\`${p}play <url>\` · \`${p}cam <url>\` — Stream a URL via Go Live or camera\n` +
+          `\`${p}pause\` · \`${p}resume\` — Pause or resume playback\n` +
           `\`${p}stop\` — Stop the stream\n` +
           `\`${p}replay\` (\`${p}r\`) — Replay the last stream\n\n` +
           "**🎛️ Settings**\n" +
@@ -804,7 +832,7 @@ async function extractStreamUrl(url: string): Promise<string> {
 async function startStream(url: string, type: "go-live" | "camera"): Promise<void> {
   lastStreamUrl  = url;
   lastStreamType = type;
-  stopRequested  = false;
+  const generation = ++streamGeneration;
 
   const consumedSeek = seekPosition;
   seekPosition = null; // einmalig verbrauchen
@@ -816,6 +844,7 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
     console.warn(`[yt-dlp] Extraction failed. Using the original URL:`, e instanceof Error ? e.message : e);
   }
 
+  if (generation !== streamGeneration) return;
   // Fußball-Ticker: Auto-Start wenn URL einem konfigurierten Kanal entspricht
   if (FOOTBALL_STREAM_URLS.some(p => url.includes(p))) {
     startFootballTicker().catch(() => {});
@@ -890,6 +919,7 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
 
   } else if (isHls) {
     const audioUrl = await fetchHlsAudioUrl(resolvedUrl);
+    if (generation !== streamGeneration) return;
     console.log(`[HLS] Audio rendition: ${audioUrl ?? "not found, using fallback"}`);
 
     if (audioUrl) {
@@ -981,14 +1011,11 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
       }
     })
     .finally(() => {
-      if (currentPreMux) {
-        try { currentPreMux.kill("SIGINT"); } catch (_) {}
-        currentPreMux = null;
-      }
-      currentCommand = null;
-      isStreaming    = false;
+      // An older stream may finish after its replacement has started.
+      if (generation !== streamGeneration) return;
+      releasePlayback(false);
       stopFootballTicker();
-      if (!stopRequested) playNextOrLoop();
+      playNextOrLoop();
     });
 }
 
@@ -1003,18 +1030,54 @@ function playNextOrLoop(): void {
   }
 }
 
+// Signal the underlying child when available so failed signals are detectable.
+function setPlaybackPaused(paused: boolean): void {
+  const encoder = currentCommand?.ffmpegProc ?? currentCommand;
+  const mux = currentPreMux;
+  const targets = [encoder];
+  if (mux && mux.exitCode === null && mux.signalCode === null) targets.push(mux);
+  if (!paused) targets.reverse();
+
+  const changed = [];
+  try {
+    for (const target of targets) {
+      if (target.kill(paused ? "SIGSTOP" : "SIGCONT") === false) {
+        throw new Error("FFmpeg is no longer running.");
+      }
+      changed.push(target);
+    }
+    isPaused = paused;
+  } catch (error) {
+    // Undo partial changes if one of the two FFmpeg processes exited.
+    for (const target of changed.reverse()) {
+      try { target.kill(paused ? "SIGCONT" : "SIGSTOP"); } catch (_) {}
+    }
+    throw error;
+  }
+}
+
+function releasePlayback(interrupt: boolean): void {
+  const encoder = currentCommand?.ffmpegProc ?? currentCommand;
+  for (const child of [currentPreMux, encoder]) {
+    if (!child) continue;
+    // A suspended process cannot handle SIGINT until it resumes.
+    if (isPaused) {
+      try { child.kill("SIGCONT"); } catch (_) {}
+    }
+    if (interrupt || isPaused || child === currentPreMux) {
+      try { child.kill("SIGINT"); } catch (_) {}
+    }
+  }
+  currentPreMux = null;
+  currentCommand = null;
+  isStreaming = false;
+  isPaused = false;
+}
+
 async function stopCurrentStream(): Promise<void> {
-  stopRequested = true;
-  isStreaming   = false;
+  ++streamGeneration;
+  releasePlayback(true);
   stopFootballTicker();
-  if (currentPreMux) {
-    try { currentPreMux.kill("SIGINT"); } catch (_) {}
-    currentPreMux = null;
-  }
-  if (currentCommand) {
-    try { currentCommand.kill("SIGINT"); } catch (_) {}
-    currentCommand = null;
-  }
   try { streamer.stopStream(); } catch (_) {}
 }
 

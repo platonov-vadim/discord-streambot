@@ -763,7 +763,11 @@ async function extractStreamUrl(url: string): Promise<string> {
 
   return new Promise((resolve, reject) => {
     console.log(`[yt-dlp] Extrahiere Stream-URL für: ${url}...`);
-    const args = ["--js-runtimes", "node", "-f", "b", "-g", url];
+    const args = [
+      "--js-runtimes", "node",
+      "-f", "bv[height<=1080][fps<=30][vcodec^=avc1]+ba/b[height<=1080][fps<=30]",
+      "-g", url
+    ];
     const binary = getYtDlpBinary();
     const child = spawn(binary, args);
 
@@ -818,16 +822,73 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
   }
 
   const encoder = Encoders.software({
-    x264: { preset: "superfast" },
+    x264: { preset: "veryfast" },
     x265: { preset: "superfast" },
   });
+
+
+  const extractedUrls = resolvedUrl
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+  const separateAudioUrl = extractedUrls[1] ?? null;
+  resolvedUrl = extractedUrls[0] ?? url;
 
   const isHls  = /\.m3u8(\?|$)/i.test(resolvedUrl) || resolvedUrl.includes("/hls/");
   const isHttp = resolvedUrl.startsWith("http://") || resolvedUrl.startsWith("https://");
   const isRtsp = resolvedUrl.startsWith("rtsp://") || resolvedUrl.startsWith("rtsps://");
 
   let streamInput: string | Readable = resolvedUrl;
-  if (isHls) {
+
+  if (separateAudioUrl) {
+    console.log("[YouTube] Combining separate video and audio");
+
+    const httpOpts = [
+      "-reconnect", "1",
+      "-reconnect_streamed", "1",
+      "-reconnect_delay_max", "5",
+    ];
+
+    const args = ["-loglevel", "error"];
+
+    args.push(...httpOpts);
+    if (consumedSeek) args.push("-ss", consumedSeek);
+    args.push("-i", resolvedUrl);
+
+    args.push(...httpOpts);
+    if (consumedSeek) args.push("-ss", consumedSeek);
+    args.push("-i", separateAudioUrl);
+
+    args.push(
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-c", "copy",
+        "-f", "matroska",
+        "pipe:1"
+    );
+
+    currentPreMux = spawn("ffmpeg", args, {
+      stdio: ["ignore", "pipe", "inherit"]
+    });
+
+    currentPreMux.on("error", err => {
+      console.error("[YouTube PreMux]", err);
+    });
+
+    currentPreMux.on("exit", (code, signal) => {
+      if (code !== 0 && code !== null) {
+        console.warn(
+            `[YouTube PreMux] Exit: ${code}, ${signal}`
+        );
+      }
+    });
+
+    if (currentPreMux.stdout) {
+      streamInput = currentPreMux.stdout;
+    }
+
+  } else if (isHls) {
     const audioUrl = await fetchHlsAudioUrl(resolvedUrl);
     console.log(`[HLS] Audio-Rendition: ${audioUrl ?? "nicht gefunden, fallback"}`);
 
@@ -873,10 +934,10 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
       "-probesize", "2000000",
       "-protocol_whitelist", "file,http,https,tcp,tls,crypto,rtsp,rtp,udp"
     );
-  } else if (isHttp && !isHls) {
+  } else if (isHttp && !isHls && !separateAudioUrl) {
     inputOptions.push("-protocol_whitelist", "file,http,https,tcp,tls,crypto");
   }
-  if (!isHls && consumedSeek) {
+  if (!isHls && !separateAudioUrl && consumedSeek) {
     inputOptions.push("-ss", consumedSeek);
   }
 

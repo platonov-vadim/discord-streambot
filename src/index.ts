@@ -101,6 +101,36 @@ let currentCommand: any       = null;
 let currentPreMux: ChildProcess | null = null;
 let isStreaming                = false;
 let isPaused = false;
+let positionMs = 0;
+let runningSince: number | null = null;
+let waitingForMedia: ReturnType<typeof setInterval> | null = null;
+
+function resetClock(): void {
+  if (waitingForMedia !== null) clearInterval(waitingForMedia);
+  waitingForMedia = null;
+  runningSince = null;
+  positionMs = 0;
+}
+
+function startClock(output: unknown, offset: string | null): void {
+  resetClock();
+  positionMs = (offset ?? "0").split(":").reduce((n, part) => n * 60 + Number(part), 0) * 1000;
+  // Observe the first read without consuming bytes or changing stream flow.
+  if (output instanceof Readable && output.readableDidRead === false) {
+    waitingForMedia = setInterval(() => {
+      if (!output.readableDidRead && !output.destroyed) return;
+      if (waitingForMedia !== null) clearInterval(waitingForMedia);
+      waitingForMedia = null;
+      if (!isPaused && output.readableDidRead) runningSince = performance.now();
+    }, 100);
+  } else {
+    runningSince = performance.now();
+  }
+}
+
+function playbackMs(): number {
+  return positionMs + (runningSince === null ? 0 : performance.now() - runningSince);
+}
 let streamGeneration = 0;
 let lastStreamUrl: string | null          = null;
 let lastStreamType: "go-live" | "camera" | null = null;
@@ -370,6 +400,17 @@ streamer.client.on("messageCreate", async (message: any) => {
 
       // ── Info ───────────────────────────────────────────────────────────────
 
+      case "time":
+      case "timestamp": {
+        if (!isStreaming) {
+          message.reply("❌ No active stream.");
+          return;
+        }
+        const stamp = formatSeek(String(Math.floor(playbackMs() / 1000)));
+        message.reply(`${isPaused ? "⏸️ Paused" : "⏱️ Position"} · **${stamp}**`);
+        break;
+      }
+
       case "np": {
         if (!lastStreamUrl) {
           message.reply("⚫ No current or previous stream.");
@@ -430,6 +471,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           "**⚽ Live scores**\n" +
           `\`${p}ticker\` — Toggle live scores · \`${p}ticker wm\` — 2026 World Cup · \`${p}ticker list\` — List all competitions\n\n` +
           "**ℹ️ Info**\n" +
+          `\`${p}time\` · \`${p}timestamp\` — Show the current video position\n` +
           `\`${p}np\` — Show stream details\n` +
           `\`${p}status\` — Show a quick summary\n` +
           `\`${p}join [id]\` · \`${p}leave\` — Join or leave a voice channel\n` +
@@ -990,6 +1032,9 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
 
   currentCommand = command;
   isStreaming    = true;
+  // HLS without a separate audio track does not pass -ss to FFmpeg.
+  const seekApplied = streamInput !== resolvedUrl || inputOptions.includes("-ss");
+  startClock(output, seekApplied ? consumedSeek : null);
 
   command.on("error", (err: Error) => {
     const msg = err?.message ?? "";
@@ -997,7 +1042,6 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
                      msg.includes("SIGKILL") || msg.includes("signal 2") || msg.includes("code 255");
     if (!isNormal) console.error("[FFmpeg]", msg);
   });
-
   const logLabel = `${type} | ${currentSettings.height}p${currentSettings.fps} | vol:${currentVolume}%` +
     (consumedSeek ? ` | seek:${consumedSeek}` : "");
   console.log(`[Stream] Start — ${logLabel}`);
@@ -1046,6 +1090,8 @@ function setPlaybackPaused(paused: boolean): void {
       }
       changed.push(target);
     }
+    positionMs = playbackMs();
+    runningSince = paused || waitingForMedia !== null ? null : performance.now();
     isPaused = paused;
   } catch (error) {
     // Undo partial changes if one of the two FFmpeg processes exited.
@@ -1057,6 +1103,7 @@ function setPlaybackPaused(paused: boolean): void {
 }
 
 function releasePlayback(interrupt: boolean): void {
+  resetClock();
   const encoder = currentCommand?.ffmpegProc ?? currentCommand;
   for (const child of [currentPreMux, encoder]) {
     if (!child) continue;

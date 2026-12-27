@@ -62,6 +62,7 @@ Join a voice channel, then send each command separately in a server text channel
 $join
 $play /srv/videos/example.mp4
 $pause
+$time
 $status
 $resume
 $stop
@@ -119,10 +120,17 @@ Available presets are `360p`, `480p`, `720p`, `720p50`, `720p60`, `1080p`, `1080
 
 Use `$q` as a shortcut for `$queue`. Adding a video to an idle queue does not start playback. Send `$qs` to play the first item.
 
+### Check the current video position
+
+Send `$time` or `$timestamp` during playback. For example, **⏱️ Position · 00:12:34** means 12 minutes and 34 seconds into the video. The position freezes while paused and resets when a new video starts. A start time applied with `$seek` is included. Setting a seek for the next video leaves the current position unchanged.
+
+The bot estimates position from elapsed playback time. Buffering and Discord latency can cause a difference from what viewers see. For live sources, the time is relative to the stream session. HLS sources without a separate audio track currently ignore the seek offset.
+
 ### Status and server commands
 
 | Command | Action |
 | --- | --- |
+| `$time` or `$timestamp` | Show the estimated playback position in `HH:MM:SS`. |
 | `$status` | Show playback state, loop mode, queue length, and selected settings. |
 | `$np` | Show the current or most recent source, mode, playback state, and settings. |
 | `$help` | Show the in-chat command summary. |

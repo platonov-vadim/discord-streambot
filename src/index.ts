@@ -100,7 +100,11 @@ let currentSettings: StreamSettings = {
 let currentCommand: any       = null;
 let currentPreMux: ChildProcess | null = null;
 let isStreaming                = false;
-let isPaused = false;
+type Bookmark = QueueItem & { ms: number };
+let paused: Bookmark | null = null;
+let resuming = false;
+let playbackDone: Promise<void> | null = null;
+let pauseCleanup: Promise<void> | null = null;
 let positionMs = 0;
 let runningSince: number | null = null;
 let waitingForMedia: ReturnType<typeof setInterval> | null = null;
@@ -121,7 +125,7 @@ function startClock(output: unknown, offset: string | null): void {
       if (!output.readableDidRead && !output.destroyed) return;
       if (waitingForMedia !== null) clearInterval(waitingForMedia);
       waitingForMedia = null;
-      if (!isPaused && output.readableDidRead) runningSince = performance.now();
+      if (output.readableDidRead) runningSince = performance.now();
     }, 100);
   } else {
     runningSince = performance.now();
@@ -129,6 +133,7 @@ function startClock(output: unknown, offset: string | null): void {
 }
 
 function playbackMs(): number {
+  if (paused) return paused.ms;
   return positionMs + (runningSince === null ? 0 : performance.now() - runningSince);
 }
 let streamGeneration = 0;
@@ -235,34 +240,49 @@ streamer.client.on("messageCreate", async (message: any) => {
         break;
       }
 
-      case "pause":
-      case "resume": {
-        if (!isStreaming || !currentCommand) {
+      case "pause": {
+        if (paused) {
+          message.reply(resuming ? "⏳ Resuming playback." : "⏸️ Already paused.");
+          return;
+        }
+        if (!isStreaming || !lastStreamUrl || !lastStreamType) {
           message.reply("❌ No active stream.");
           return;
         }
-        if (process.platform === "win32") {
-          message.reply("❌ Pause and resume require a Unix-like host such as Linux.");
+        const saved = { url: lastStreamUrl, type: lastStreamType, ms: Math.floor(playbackMs()) };
+        await stopCurrentStream(saved);
+        message.reply(`⏸️ Paused at **${formatSeek(String(saved.ms / 1000))}**.`);
+        break;
+      }
+
+      case "resume":
+      case "unpause": {
+        const saved = paused;
+        if (!saved || resuming) {
+          message.reply(resuming ? "⏳ Already resuming." : isStreaming ? "▶️ Already playing." : "❌ No paused stream.");
           return;
         }
-        const pause = cmd === "pause";
-        if (pause === isPaused) {
-          message.reply(pause ? "⏸️ Already paused." : "▶️ Already playing.");
-          return;
-        }
+        resuming = true;
+        message.reply(`▶️ Resuming at **${formatSeek(String(saved.ms / 1000))}**...`);
+        // Let the old Discord stream finish its cleanup before opening another.
+        const priorGeneration = streamGeneration;
+        if (pauseCleanup) await pauseCleanup;
+        if (streamGeneration !== priorGeneration || paused !== saved) return;
+        const attempt = startStream(saved.url, saved.type, saved);
+        const generation = streamGeneration;
         try {
-          setPlaybackPaused(pause);
+          await attempt;
         } catch (error) {
-          console.error("[Playback]", error);
-          message.reply("❌ Could not " + cmd + " playback. Try again or restart the stream.");
-          return;
+          if (generation !== streamGeneration) return;
+          console.error("[Resume]", error);
+          await stopCurrentStream(saved);
+          message.reply("❌ Could not restart playback. Your position is saved. Try again.");
         }
-        message.reply(pause ? "⏸️ Stream paused." : "▶️ Stream resumed.");
         break;
       }
 
       case "stop": {
-        if (!isStreaming) {
+        if (!isStreaming && !paused) {
           message.reply("❌ No stream is active.");
           return;
         }
@@ -410,12 +430,12 @@ streamer.client.on("messageCreate", async (message: any) => {
 
       case "time":
       case "timestamp": {
-        if (!isStreaming) {
+        if (!isStreaming && !paused) {
           message.reply("❌ No active stream.");
           return;
         }
         const stamp = formatSeek(String(Math.floor(playbackMs() / 1000)));
-        message.reply(`${isPaused ? "⏸️ Paused" : "⏱️ Position"} · **${stamp}**`);
+        message.reply(`${resuming ? "⏳ Resuming" : paused ? "⏸️ Paused" : "⏱️ Position"} · **${stamp}**`);
         break;
       }
 
@@ -432,7 +452,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           `**🎬 Now playing:**\n` +
           `\`${urlDisplay}\`\n\n` +
           `Mode: **${lastStreamType === "go-live" ? "Go-Live" : "Camera"}** · ` +
-          `Status: **${isPaused ? "⏸️ Paused" : isStreaming ? "🔴 Playing" : "⚫ Stopped"}**\n` +
+          `Status: **${resuming ? "⏳ Resuming" : paused ? "⏸️ Paused" : isStreaming ? "🔴 Playing" : "⚫ Stopped"}**\n` +
           `Quality: **${s.height}p** · **${s.fps} FPS** · **${s.bitrateVideo} kbps**\n` +
           `Volume: **${currentVolume}%** · ` +
           `Loop: **${loopEnabled ? "On" : "Off"}** · ` +
@@ -445,7 +465,7 @@ streamer.client.on("messageCreate", async (message: any) => {
       case "status": {
         const s = currentSettings;
         message.reply(
-          `📊 **Status:** ${isPaused ? "⏸️ Paused" : isStreaming ? "🔴 Playing" : "⚫ Idle"} · ` +
+          `📊 **Status:** ${resuming ? "⏳ Resuming" : paused ? "⏸️ Paused" : isStreaming ? "🔴 Playing" : "⚫ Idle"} · ` +
           `Loop: ${loopEnabled ? "🔂 On" : "Off"} · ` +
           `Queue: ${videoQueue.length} video(s)\n` +
           `🎨 **Quality:** ${s.height}p · ${s.fps} FPS · ${s.bitrateVideo} kbps\n` +
@@ -461,7 +481,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           "**🎬 Stream Bot — All commands:**\n\n" +
           "**▶️ Playback**\n" +
           `\`${p}play <url>\` · \`${p}cam <url>\` — Stream a URL via Go Live or camera\n` +
-          `\`${p}pause\` · \`${p}resume\` — Pause or resume playback\n` +
+          `\`${p}pause\` · \`${p}resume\` (\`${p}unpause\`) — Save position and stop, or restart there\n` +
           `\`${p}stop\` — Stop the stream\n` +
           `\`${p}replay\` (\`${p}r\`) — Replay the last stream\n\n` +
           "**🎛️ Settings**\n" +
@@ -531,7 +551,7 @@ async function handleQueueCommand(args: string[], message: any): Promise<void> {
     }
 
     case "skip": {
-      if (!isStreaming && videoQueue.length === 0) {
+      if (!isStreaming && !paused && videoQueue.length === 0) {
         message.reply("❌ The queue is empty and no stream is active.");
         return;
       }
@@ -879,13 +899,14 @@ async function extractStreamUrl(url: string): Promise<string> {
   });
 }
 
-async function startStream(url: string, type: "go-live" | "camera"): Promise<void> {
+async function startStream(url: string, type: "go-live" | "camera", bookmark?: Bookmark): Promise<void> {
   lastStreamUrl  = url;
   lastStreamType = type;
   const generation = ++streamGeneration;
 
-  const consumedSeek = seekPosition;
-  seekPosition = null; // einmalig verbrauchen
+  // A resume has its own offset. Leave any pending manual seek for the next video.
+  const consumedSeek = bookmark ? (bookmark.ms / 1000).toFixed(3) : seekPosition;
+  if (!bookmark) seekPosition = null;
 
   let resolvedUrl = url;
   try {
@@ -982,7 +1003,9 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
       if (consumedSeek) args.push("-ss", consumedSeek);
       args.push("-i", resolvedUrl);
 
-      args.push(...httpOpts, "-i", audioUrl,
+      args.push(...httpOpts);
+      if (consumedSeek) args.push("-ss", consumedSeek);
+      args.push("-i", audioUrl,
         "-map", "0:v:0", "-map", "1:a:0",
         "-c", "copy", "-f", "mpegts", "-");
 
@@ -1017,7 +1040,7 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
   } else if (isHttp && !isHls && !separateAudioUrl) {
     inputOptions.push("-protocol_whitelist", "file,http,https,tcp,tls,crypto");
   }
-  if (!isHls && !separateAudioUrl && consumedSeek) {
+  if (typeof streamInput === "string" && consumedSeek) {
     inputOptions.push("-ss", consumedSeek);
   }
 
@@ -1040,23 +1063,25 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
 
   currentCommand = command;
   isStreaming    = true;
-  // HLS without a separate audio track does not pass -ss to FFmpeg.
-  const seekApplied = streamInput !== resolvedUrl || inputOptions.includes("-ss");
-  startClock(output, seekApplied ? consumedSeek : null);
+  paused = null;
+  resuming = false;
+  startClock(output, consumedSeek);
 
+  let failed = false;
   command.on("error", (err: Error) => {
     const msg = err?.message ?? "";
     const isNormal = msg.includes("ffmpeg was killed") || msg.includes("SIGINT") ||
                      msg.includes("SIGKILL") || msg.includes("signal 2") || msg.includes("code 255");
-    if (!isNormal) console.error("[FFmpeg]", msg);
+    if (!isNormal) { failed = true; console.error("[FFmpeg]", msg); }
   });
   const logLabel = `${type} | ${currentSettings.height}p${currentSettings.fps} | vol:${currentVolume}%` +
     (consumedSeek ? ` | seek:${consumedSeek}` : "");
   console.log(`[Stream] Start — ${logLabel}`);
 
-  playStream(output, streamer, { type })
+  playbackDone = playStream(output, streamer, { type })
     .then(() => console.log(`[Stream] Ended — ${logLabel}`))
     .catch((err: Error) => {
+      failed = true;
       const msg = err?.message ?? "";
       if (!msg.includes("ffmpeg was killed") && !msg.includes("SIGINT") && !msg.includes("SIGKILL")) {
         console.error("[Stream Error]", msg);
@@ -1065,8 +1090,13 @@ async function startStream(url: string, type: "go-live" | "camera"): Promise<voi
     .finally(() => {
       // An older stream may finish after its replacement has started.
       if (generation !== streamGeneration) return;
-      releasePlayback(false);
+      playbackDone = null;
+      releasePlayback(failed);
       stopFootballTicker();
+      if (failed && bookmark) {
+        paused = bookmark;
+        return;
+      }
       playNextOrLoop();
     });
 }
@@ -1082,56 +1112,33 @@ function playNextOrLoop(): void {
   }
 }
 
-// Signal the underlying child when available so failed signals are detectable.
-function setPlaybackPaused(paused: boolean): void {
-  const encoder = currentCommand?.ffmpegProc ?? currentCommand;
-  const mux = currentPreMux;
-  const targets = [encoder];
-  if (mux && mux.exitCode === null && mux.signalCode === null) targets.push(mux);
-  if (!paused) targets.reverse();
-
-  const changed = [];
-  try {
-    for (const target of targets) {
-      if (target.kill(paused ? "SIGSTOP" : "SIGCONT") === false) {
-        throw new Error("FFmpeg is no longer running.");
-      }
-      changed.push(target);
-    }
-    positionMs = playbackMs();
-    runningSince = paused || waitingForMedia !== null ? null : performance.now();
-    isPaused = paused;
-  } catch (error) {
-    // Undo partial changes if one of the two FFmpeg processes exited.
-    for (const target of changed.reverse()) {
-      try { target.kill(paused ? "SIGCONT" : "SIGSTOP"); } catch (_) {}
-    }
-    throw error;
-  }
-}
-
 function releasePlayback(interrupt: boolean): void {
   resetClock();
   const encoder = currentCommand?.ffmpegProc ?? currentCommand;
   for (const child of [currentPreMux, encoder]) {
     if (!child) continue;
-    // A suspended process cannot handle SIGINT until it resumes.
-    if (isPaused) {
-      try { child.kill("SIGCONT"); } catch (_) {}
-    }
-    if (interrupt || isPaused || child === currentPreMux) {
+    if (interrupt || child === currentPreMux) {
       try { child.kill("SIGINT"); } catch (_) {}
     }
   }
   currentPreMux = null;
   currentCommand = null;
   isStreaming = false;
-  isPaused = false;
+  paused = null;
+  resuming = false;
 }
 
-async function stopCurrentStream(): Promise<void> {
+async function stopCurrentStream(saved: Bookmark | null = null): Promise<void> {
   ++streamGeneration;
+  const previous = playbackDone;
+  playbackDone = null;
+  // Bound the wait in case a disconnected transport never settles.
+  pauseCleanup = saved && previous ? Promise.race([
+    previous,
+    new Promise<void>(resolve => setTimeout(resolve, 2000)),
+  ]) : null;
   releasePlayback(true);
+  paused = saved;
   stopFootballTicker();
   try { streamer.stopStream(); } catch (_) {}
 }

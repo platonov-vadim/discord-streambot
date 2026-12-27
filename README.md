@@ -9,7 +9,7 @@ Stream a video into a Discord voice channel as a Go Live screen share or camera 
 
 - Stream local MP4 and MKV files, direct URLs, HLS playlists, and sources supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp), including YouTube and Twitch.
 - Combine separate video and audio tracks with FFmpeg when the source provides them separately.
-- Pause and resume playback on Linux, choose a start time, queue videos, or loop playback.
+- Pause and resume seekable videos, choose a start time, queue videos, or loop playback.
 - Set the output resolution, frame rate, bitrate, and volume.
 - Show live football scores in the account’s Discord activity.
 
@@ -68,11 +68,13 @@ $resume
 $stop
 ```
 
-While paused, `$status` and `$np` show **⏸️ Paused**. Use `$resume` to continue from the paused position or `$replay` to start the video again. You can also stop, skip, leave, or start another video without resuming first.
+**Pause** saves the source, mode and estimated position in memory, ends the video stream and stays in voice. Check the saved time with `$time`. Pausing leaves the queue intact and prevents looping until playback resumes.
 
-**Platform support.** Pause and resume use the Unix signals `SIGSTOP` and `SIGCONT` to suspend and resume FFmpeg, including the process that combines separate audio and video tracks. These commands work on Linux and are unavailable on native Windows. Other playback commands remain available on Windows.
+**Resume** with `$resume` or `$unpause`. The bot opens the original source again and starts a fresh stream at the saved position. Startup can take a few seconds and viewers may need to rejoin the stream. A pending `$seek` is reserved for the next ordinary start, so it does not override the saved position.
 
-**Live streams and long pauses.** Buffered media may play briefly after you pause. A remote source can time out, and live streams may jump ahead when resumed. If playback stalls, try `$replay`. For a seekable video, send `$seek 01:30` before `$replay` to restart at 1 minute 30 seconds.
+**Discard the saved position** with `$stop`, `$leave`, `$replay`, a skip or a new video. Restarting the bot also clears it.
+
+This works best with seekable files and on-demand videos. Live feeds and servers that reject seeking may restart at the live edge or fail. The saved position uses the playback clock, so buffering can shift the restart point slightly.
 
 ## Command reference
 
@@ -85,15 +87,15 @@ The default prefix is `$`. Only users listed in `acceptedAuthors` can issue comm
 | `$join [channel_id]` | Join your voice channel or the channel with the specified ID. |
 | `$play <url>` or `$live <url>` | Share a URL or local video path via Go Live. |
 | `$cam <url>` | Stream the video as a camera feed. |
-| `$pause` | Pause video and audio while staying in the voice channel. |
-| `$resume` | Continue a paused stream. |
+| `$pause` | Save the position and stop streaming while staying in voice. |
+| `$resume` or `$unpause` | Restart the video at the saved position. |
 | `$stop` | End playback and stay in the voice channel. |
 | `$replay` or `$r` | Restart the last stream in its original mode. |
 | `$leave` | Stop playback and disconnect from voice. |
 
 ### Settings
 
-Volume and quality changes apply when a stream starts. To apply them to the current video, restart it with `$replay`. Resuming a paused video keeps its existing encoding settings.
+Volume and quality changes apply when a stream starts. To apply them to the current video, restart it with `$replay`. Resuming a paused video also applies updated settings.
 
 | Command | Action |
 | --- | --- |
@@ -126,7 +128,7 @@ Use `$q` as a shortcut for `$queue`. Adding a video to an idle queue does not st
 
 Send `$time` or `$timestamp` during playback. For example, **⏱️ Position · 00:12:34** means 12 minutes and 34 seconds into the video. The position freezes while paused and resets when a new video starts. A start time applied with `$seek` is included. Setting a seek for the next video leaves the current position unchanged.
 
-The bot estimates position from elapsed playback time. Buffering and Discord latency can cause a difference from what viewers see. For live sources, the time is relative to the stream session. HLS sources without a separate audio track currently ignore the seek offset.
+The bot estimates position from elapsed playback time. Buffering and Discord latency can cause a difference from what viewers see. For live sources, the time is relative to the stream session.
 
 ### Status and server commands
 

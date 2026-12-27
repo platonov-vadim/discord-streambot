@@ -98,13 +98,15 @@ Volume and quality changes apply when a stream starts. To apply them to the curr
 | Command | Action |
 | --- | --- |
 | `$volume [0-200]`, `$vol`, `$v` | Show the volume or set a percentage. The default is 100. |
-| `$seek <time>` | Set a one-time start position for the next stream. Use `01:30:00`, `1:30`, or seconds. |
+| `$seek <time>` | Set a one-time start position for the next stream. Use `10:08:00`, `10h08m00s`, `1:30`, or seconds. |
 | `$seek reset` | Clear the pending start position. |
 | `$loop` | Toggle automatic replay. Queued videos play first. |
 | `$quality list` | List output presets and bitrates. |
 | `$quality info` | Show the selected output settings and codec. |
 | `$quality <preset> [restart]` | Select a preset. For example, `$quality 720p restart` restarts the last stream immediately. |
 | `$quality set <param> <value>` | Set `fps` (1–120), `res` or `height` (144–4320 pixels), `bitrate`, or `maxbitrate` (kbps). |
+
+`$seek 10h08m00s` and `$seek 10:08:00` both start the next video at 10 hours and 8 minutes. Omit any unused units and keep the remaining units in order without spaces. For example, `$seek 10m03s` equals `$seek 10:03`, `$seek 10m` equals `$seek 600`, and `$seek 3s` equals `$seek 03`. Then send `$play` or `$replay`.
 
 Available presets are `360p`, `480p`, `720p`, `720p50`, `720p60`, `1080p`, `1080p50`, `1080p60`, and `4k`. The 4K preset uses 30 FPS. The current yt-dlp selector requests up to 1080p at 30 FPS. Higher output settings cannot restore detail or frames missing from the source.
 

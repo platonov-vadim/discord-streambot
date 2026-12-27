@@ -306,16 +306,24 @@ streamer.client.on("messageCreate", async (message: any) => {
       // ── Seek ───────────────────────────────────────────────────────────────
 
       case "seek": {
-        const time = args[0];
+        let time = args[0];
+        // Normalize compact timestamps before validation, playback and clock tracking.
+        const compact = time?.match(/^(?:(\d+)h)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?$/i);
+        if (compact && time) {
+          const [, hours = "0", minutes = "0", seconds = "0"] = compact;
+          const [whole, fraction] = seconds.split(".");
+          time = [hours, minutes, whole].map(part => part.padStart(2, "0")).join(":")
+            + (fraction ? "." + fraction : "");
+        }
         if (!time || time === "reset" || time === "0") {
           seekPosition = null;
           message.reply("⏱️ Start time reset. Playback will start from the beginning.");
           return;
         }
-        if (!/^(\d+:)?(\d{1,2}:)?\d{1,2}(\.\d+)?$/.test(time) && isNaN(Number(time))) {
+        if (args.length > 1 || (!/^(\d+:)?(\d{1,2}:)?\d{1,2}(\.\d+)?$/.test(time) && isNaN(Number(time)))) {
           message.reply(
             "❌ Invalid time format.\n" +
-            "Example: `01:30:00` · `1:30` · `90` (seconds)\n" +
+            "Examples: `10:08:00` · `10h08m00s` · `10:03` · `10m03s` · `10m` · `3s` · `90` (seconds)\n" +
             `Reset: \`${config.prefix}seek reset\``
           );
           return;
@@ -458,7 +466,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           `\`${p}replay\` (\`${p}r\`) — Replay the last stream\n\n` +
           "**🎛️ Settings**\n" +
           `\`${p}volume [0-200]\` (\`${p}vol\`) — Volume (100 = normal)\n` +
-          `\`${p}seek <hh:mm:ss>\` — Set the start time\n` +
+          `\`${p}seek <time>\` — Set the start time (10:03, 10h08m00s, 10m03s, 10m, 3s)\n` +
           `\`${p}loop\` — Toggle looping\n` +
           `\`${p}quality <preset>\` — Quality (360p/720p/1080p60/…)\n` +
           `\`${p}quality list\` — List all presets\n\n` +

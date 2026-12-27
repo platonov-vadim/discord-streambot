@@ -255,15 +255,44 @@ streamer.client.on("messageCreate", async (message: any) => {
         break;
       }
 
+      case "skip":
       case "resume":
       case "unpause": {
-        const saved = paused;
-        if (!saved || resuming) {
-          message.reply(resuming ? "⏳ Already resuming." : isStreaming ? "▶️ Already playing." : "❌ No paused stream.");
+        if (resuming) {
+          message.reply("⏳ Already resuming.");
+          return;
+        }
+        let saved = paused;
+        if (cmd === "skip") {
+          const time = normalizeTime(args[0] ?? "");
+          const valid = /^(?:\d+(?:\.\d+)?|(?:\d+:)?\d{1,2}:\d{1,2}(?:\.\d+)?)$/.test(time);
+          const seconds = time.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+          const extraMs = Math.round(seconds * 1000);
+          const targetMs = Math.floor(playbackMs()) + extraMs;
+          if (args.length !== 1 || !valid || extraMs <= 0 || !Number.isSafeInteger(targetMs)) {
+            message.reply(`❌ Enter a positive duration, e.g. \`${config.prefix}skip 30s\` or \`${config.prefix}skip 1:30\`.`);
+            return;
+          }
+          if (saved) {
+            // The stream is already stopped. Keep its existing cleanup promise.
+            saved = { ...saved, ms: targetMs };
+            paused = saved;
+          } else if (isStreaming && lastStreamUrl && lastStreamType) {
+            saved = { url: lastStreamUrl, type: lastStreamType, ms: targetMs };
+            await stopCurrentStream(saved);
+            if (paused !== saved) return;
+          } else {
+            message.reply("❌ No active or paused stream.");
+            return;
+          }
+        }
+        if (!saved) {
+          message.reply(isStreaming ? "▶️ Already playing." : "❌ No paused stream.");
           return;
         }
         resuming = true;
-        message.reply(`▶️ Resuming at **${formatSeek(String(saved.ms / 1000))}**...`);
+        const action = cmd === "skip" ? "⏩ Jumping to" : "▶️ Resuming at";
+        message.reply(`${action} **${formatSeek(String(saved.ms / 1000))}**...`);
         // Let the old Discord stream finish its cleanup before opening another.
         const priorGeneration = streamGeneration;
         if (pauseCleanup) await pauseCleanup;
@@ -326,15 +355,7 @@ streamer.client.on("messageCreate", async (message: any) => {
       // ── Seek ───────────────────────────────────────────────────────────────
 
       case "seek": {
-        let time = args[0];
-        // Normalize compact timestamps before validation, playback and clock tracking.
-        const compact = time?.match(/^(?:(\d+)h)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?$/i);
-        if (compact && time) {
-          const [, hours = "0", minutes = "0", seconds = "0"] = compact;
-          const [whole, fraction] = seconds.split(".");
-          time = [hours, minutes, whole].map(part => part.padStart(2, "0")).join(":")
-            + (fraction ? "." + fraction : "");
-        }
+        const time = normalizeTime(args[0] ?? "");
         if (!time || time === "reset" || time === "0") {
           seekPosition = null;
           message.reply("⏱️ Start time reset. Playback will start from the beginning.");
@@ -486,6 +507,7 @@ streamer.client.on("messageCreate", async (message: any) => {
           `\`${p}replay\` (\`${p}r\`) — Replay the last stream\n\n` +
           "**🎛️ Settings**\n" +
           `\`${p}volume [0-200]\` (\`${p}vol\`) — Volume (100 = normal)\n` +
+          `\`${p}skip <time>\` — Jump forward and restart playback (30s, 1:30, 10m)\n` +
           `\`${p}seek <time>\` — Set the start time (10:03, 10h08m00s, 10m03s, 10m, 3s)\n` +
           `\`${p}loop\` — Toggle looping\n` +
           `\`${p}quality <preset>\` — Quality (360p/720p/1080p60/…)\n` +
@@ -1153,6 +1175,18 @@ function activeStreamHint(): string {
 
 function seekInfo(): string {
   return seekPosition ? ` (starting at ${formatSeek(seekPosition)})` : "";
+}
+
+function normalizeTime(time: string): string {
+  // Normalize compact timestamps before validation, playback and clock tracking.
+  const compact = time?.match(/^(?:(\d+)h)?(?:([0-5]?\d)m)?(?:([0-5]?\d(?:\.\d+)?)s)?$/i);
+  if (compact && time) {
+    const [, hours = "0", minutes = "0", seconds = "0"] = compact;
+    const [whole, fraction] = seconds.split(".");
+    time = [hours, minutes, whole].map(part => part.padStart(2, "0")).join(":")
+      + (fraction ? "." + fraction : "");
+  }
+  return time;
 }
 
 function formatSeek(pos: string): string {

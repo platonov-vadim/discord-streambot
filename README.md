@@ -72,6 +72,8 @@ $stop
 
 **Resume** with `$resume` or `$unpause`. The bot opens the original source again and starts a fresh stream at the saved position. Startup can take a few seconds and viewers may need to rejoin the stream. A pending `$seek` is reserved for the next ordinary start, so it does not override the saved position.
 
+**Jump forward** with `$skip <duration>`. At 00:12:34, sending `$skip 1m30s` stops the stream and restarts the same video at 00:14:04. If paused, the bot adds the duration to the saved position and starts playback. A pending `$seek` stays available for your next ordinary start. Use `$qs` to move to the next queued video instead.
+
 **Discard the saved position** with `$stop`, `$leave`, `$replay`, a skip or a new video. Restarting the bot also clears it.
 
 This works best with seekable files and on-demand videos. Live feeds and servers that reject seeking may restart at the live edge or fail. The saved position uses the playback clock, so buffering can shift the restart point slightly.
@@ -88,6 +90,7 @@ The default prefix is `$`. Only users listed in `acceptedAuthors` can issue comm
 | `$play <url>` or `$live <url>` | Share a URL or local video path via Go Live. |
 | `$cam <url>` | Stream the video as a camera feed. |
 | `$pause` | Save the position and stop streaming while staying in voice. |
+| `$skip <duration>` | Jump forward from the current or paused position and replay immediately. Examples include `30`, `30s`, `1:30`, and `10m03s`. |
 | `$resume` or `$unpause` | Restart the video at the saved position. |
 | `$stop` | End playback and stay in the voice channel. |
 | `$replay` or `$r` | Restart the last stream in its original mode. |
